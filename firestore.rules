@@ -1,0 +1,87 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function currentUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && currentUserDoc().role == 'Admin';
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+
+      allow create: if isOwner(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.rewardPoints == 0
+        && request.resource.data.role in ['Customer', 'Dealer']
+        && (
+          (request.resource.data.role == 'Customer'
+            && request.resource.data.dealerStatus == null)
+          ||
+          (request.resource.data.role == 'Dealer'
+            && request.resource.data.dealerStatus == 'PENDING')
+        );
+
+      allow update: if isAdmin() || (
+        isOwner(uid)
+        && request.resource.data.diff(resource.data)
+          .affectedKeys()
+          .hasOnly(['fcmToken', 'savedAddress', 'name', 'phone'])
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.dealerStatus == resource.data.dealerStatus
+        && request.resource.data.rewardPoints == resource.data.rewardPoints
+        && request.resource.data.referralCode == resource.data.referralCode
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    match /products/{productId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /orders/{orderId} {
+      allow read: if isAdmin()
+        || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    match /service_bookings/{ticketId} {
+      allow read: if isAdmin()
+        || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    match /referrals/{referralId} {
+      allow read: if isAdmin() || (
+        isSignedIn()
+        && (
+          resource.data.referrerUid == request.auth.uid
+          || resource.data.refereeUid == request.auth.uid
+        )
+      );
+
+      allow create, update, delete: if isAdmin();
+    }
+  }
+}

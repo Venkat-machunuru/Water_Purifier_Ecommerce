@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Build & framework caches
+.next/
+.expo/
+.expo-home/
+.expo-verify/
+.vercel/
+*.tsbuildinfo
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+
+# Environment & secrets (keep .env.example templates tracked)
+.env
+.env.*
+!.env.example
+!**/.env.example
+serviceAccountKey.json
+
+# Generated product renders (reproducible / hosted on Cloudinary)
+scripts/generated_images/
+
+# Logs & OS junk
+*.log
+.DS_Store
+Thumbs.db

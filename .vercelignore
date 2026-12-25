@@ -1,0 +1,12 @@
+mobile-app/
+scripts/
+docs/
+serviceAccountKey.json
+.env
+.env.*
+**/.env
+**/.env.*
+**/node_modules
+**/.next
+.git/
+.github/

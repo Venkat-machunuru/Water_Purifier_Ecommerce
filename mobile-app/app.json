@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "name": "Califnco Aqua",
+    "slug": "califnco-aqua",
+    "version": "1.0.0",
+    "scheme": "califnco",
+    "orientation": "portrait",
+    "newArchEnabled": true,
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "com.califnco.aqua",
+      "adaptiveIcon": {
+        "backgroundColor": "#0284c7"
+      },
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "POST_NOTIFICATIONS"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Califnco Aqua to detect your delivery location on the map."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#0284c7"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "f6b85e1b-f5a8-4534-8ecb-cc9a37157a40"
+      }
+    },
+    "owner": "venkatasubbareddy"
+  }
+}
