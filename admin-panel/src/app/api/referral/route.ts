@@ -1,7 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
-import { getAdminAuth, getAdminFirestore } from '@/lib/firebaseAdmin';
+import { getAdminFirestore } from '@/lib/firebaseAdmin';
 import { REFERRAL_REWARD_POINTS } from '@shared/utils';
+
+async function verifyFirebaseIdToken(idToken: string): Promise<string | null> {
+  const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+  if (!apiKey) return null;
+
+  const res = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${apiKey}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    }
+  );
+  if (!res.ok) return null;
+
+  const data = (await res.json()) as {
+    users?: Array<{ localId?: string }>;
+  };
+  return data?.users?.[0]?.localId || null;
+}
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -74,10 +94,10 @@ export async function POST(req: NextRequest) {
     }
 
     if (body.action === 'apply') {
-      const adminAuth = getAdminAuth();
-      if (!adminAuth) {
+      const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+      if (!apiKey) {
         return NextResponse.json(
-          { ok: false, error: 'Firebase Admin Auth not configured' },
+          { ok: false, error: 'Firebase Auth API key not configured' },
           { status: 503, headers: CORS_HEADERS }
         );
       }
@@ -94,11 +114,8 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      let refereeUid: string;
-      try {
-        const decoded = await adminAuth.verifyIdToken(idToken);
-        refereeUid = decoded.uid;
-      } catch {
+      const refereeUid = await verifyFirebaseIdToken(idToken);
+      if (!refereeUid) {
         return NextResponse.json(
           { ok: false, error: 'Invalid or expired auth token' },
           { status: 401, headers: CORS_HEADERS }
