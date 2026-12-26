@@ -84,6 +84,12 @@ export function ProfileView() {
                     : 'RETAIL CUSTOMER'}
                 </Text>
               </View>
+              {profile?.role === 'Dealer' && (profile.businessName || profile.gstNumber) && (
+                <Text style={[styles.meta, { color: colors.subtext, marginTop: 6 }]}>
+                  {profile.businessName || 'Dealership'}
+                  {profile.gstNumber ? ` • GST: ${profile.gstNumber}` : ''}
+                </Text>
+              )}
             </View>
           </View>
         </View>

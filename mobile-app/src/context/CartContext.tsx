@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from './AuthContext';
 import {
   calculateOrderTotals,
@@ -33,13 +33,26 @@ interface CartContextValue {
 const CartContext = createContext<CartContextValue | null>(null);
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
   const [items, setItems] = useState<CartEntry[]>([]);
   const [selectedAddress, setSelectedAddress] = useState<GeoAddress | null>(
     null
   );
   const [referralCode, setReferralCode] = useState('');
   const [referralValid, setReferralValid] = useState(false);
+  const prevUidRef = useRef<string | null>(null);
+
+  // Clear cart, address, and referral state when switching accounts or signing out
+  useEffect(() => {
+    const nextUid = user?.uid ?? null;
+    if (prevUidRef.current !== null && prevUidRef.current !== nextUid) {
+      setItems([]);
+      setSelectedAddress(null);
+      setReferralCode('');
+      setReferralValid(false);
+    }
+    prevUidRef.current = nextUid;
+  }, [user?.uid]);
 
   const dealerApproved = isApprovedDealer(
     profile?.role,

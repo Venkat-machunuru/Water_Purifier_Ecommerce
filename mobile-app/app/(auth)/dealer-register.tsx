@@ -27,18 +27,40 @@ export default function DealerRegisterScreen() {
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
+    const cleanEmail = email.trim();
+    const cleanPhone = phone.replace(/\D/g, '');
+    const cleanGst = gstNumber.trim().toUpperCase();
+
     if (
       !name.trim() ||
       !businessName.trim() ||
-      !gstNumber.trim() ||
-      !email.trim() ||
-      !phone.trim() ||
+      !cleanGst ||
+      !cleanEmail ||
+      !cleanPhone ||
       password.length < 6
     ) {
       Alert.alert(
         'Missing Business Details',
-        'Please complete all fields including Business Name and GSTIN.'
+        'Please complete all fields (password must be at least 6 characters).'
       );
+      return;
+    }
+
+    if (!/^[0-9A-Z]{15}$/.test(cleanGst)) {
+      Alert.alert(
+        'Invalid GSTIN',
+        'GST Number must be exactly 15 letters/numbers (e.g. 29ABCDE1234F1Z5).'
+      );
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      Alert.alert('Invalid Email', 'Please enter a valid business email address.');
+      return;
+    }
+
+    if (cleanPhone.length < 10) {
+      Alert.alert('Invalid Phone', 'Please enter a valid 10-digit phone number.');
       return;
     }
 
@@ -92,10 +114,10 @@ export default function DealerRegisterScreen() {
         {[
           { label: 'Owner / Contact Name', value: name, set: setName, ph: 'Suresh Distributors' },
           { label: 'Business / Firm Name', value: businessName, set: setBusinessName, ph: 'AquaTech Agencies Pvt Ltd' },
-          { label: 'GST Number (GSTIN)', value: gstNumber, set: setGstNumber, ph: '29ABCDE1234F1Z5' },
-          { label: 'Business Email', value: email, set: setEmail, ph: 'dealer@aquatech.in', kb: 'email-address' as const },
+          { label: 'GST Number (GSTIN)', value: gstNumber, set: setGstNumber, ph: '29ABCDE1234F1Z5', cap: 'characters' as const },
+          { label: 'Business Email', value: email, set: setEmail, ph: 'dealer@aquatech.in', kb: 'email-address' as const, cap: 'none' as const },
           { label: 'Phone Number', value: phone, set: setPhone, ph: '9876543210', kb: 'phone-pad' as const },
-          { label: 'Password', value: password, set: setPassword, ph: '••••••••', secure: true },
+          { label: 'Password', value: password, set: setPassword, ph: '••••••••', secure: true, cap: 'none' as const },
         ].map((f, idx) => (
           <View key={idx} style={styles.field}>
             <Text style={[styles.label, { color: colors.subtext }]}>{f.label}</Text>
@@ -106,7 +128,7 @@ export default function DealerRegisterScreen() {
               placeholderTextColor={colors.subtext}
               keyboardType={f.kb}
               secureTextEntry={f.secure}
-              autoCapitalize={f.kb === 'email-address' ? 'none' : 'sentences'}
+              autoCapitalize={f.cap ?? 'sentences'}
               style={[
                 styles.input,
                 {

@@ -15,7 +15,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { useTheme } from '@/context/ThemeContext';
 import { placeOrder } from '@/services/orderService';
-import { formatINR, getEffectiveUnitPrice, isApprovedDealer } from '@shared/utils';
+import { formatINR, getEffectiveUnitPrice, getMinimumQty, isApprovedDealer } from '@shared/utils';
 
 export default function RazorpayPaymentScreen() {
   const router = useRouter();
@@ -38,7 +38,18 @@ export default function RazorpayPaymentScreen() {
   const [placedOrderId, setPlacedOrderId] = useState<string | null>(null);
   const [paymentId, setPaymentId] = useState<string | null>(null);
 
+  const invalidMoqItem = items.find(
+    ({ product, qty }) =>
+      qty < getMinimumQty(product, profile?.role, profile?.dealerStatus)
+  );
+  const canCheckout =
+    items.length > 0 && totalAmount > 0 && !invalidMoqItem;
+
   useEffect(() => {
+    if (placedOrderId || !canCheckout) {
+      setPreparing(false);
+      return;
+    }
     fetch(`${ADMIN_API_URL}/api/razorpay`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -53,7 +64,7 @@ export default function RazorpayPaymentScreen() {
       })
       .catch(() => {})
       .finally(() => setPreparing(false));
-  }, [totalAmount]);
+  }, [totalAmount, canCheckout, placedOrderId]);
 
   const completeOrderInFirestore = async (rzpPaymentId: string) => {
     const activeProfile =
@@ -181,6 +192,38 @@ export default function RazorpayPaymentScreen() {
             style={[styles.doneBtn, { backgroundColor: colors.primary }]}
           >
             <Text style={styles.doneText}>Track Order Live</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
+  if (!canCheckout) {
+    return (
+      <View style={[styles.successWrap, { backgroundColor: colors.background }]}>
+        <View
+          style={[
+            styles.successCard,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.successTitle, { color: colors.text }]}>
+            {items.length === 0 ? 'Cart Is Empty' : 'MOQ Not Met'}
+          </Text>
+          <Text style={[styles.metaText, { color: colors.subtext }]}>
+            {items.length === 0
+              ? 'Add products to your cart before proceeding to payment.'
+              : `${invalidMoqItem?.product.name} requires a minimum bulk quantity of ${getMinimumQty(
+                  invalidMoqItem!.product,
+                  profile?.role,
+                  profile?.dealerStatus
+                )} units.`}
+          </Text>
+          <Pressable
+            onPress={() => router.back()}
+            style={[styles.doneBtn, { backgroundColor: colors.primary }]}
+          >
+            <Text style={styles.doneText}>Return to Cart</Text>
           </Pressable>
         </View>
       </View>

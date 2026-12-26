@@ -10,19 +10,41 @@ import type { DealerStatus, UserProfile } from '@shared/models';
 
 type TabFilter = 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED';
 
+function formatCreatedDate(value: unknown): string | null {
+  if (!value) return null;
+  let d: Date | null = null;
+  if (typeof value === 'number') d = new Date(value);
+  else if (typeof value === 'string') d = new Date(value);
+  else if (
+    typeof value === 'object' &&
+    'toDate' in value &&
+    typeof (value as { toDate: () => Date }).toDate === 'function'
+  ) {
+    d = (value as { toDate: () => Date }).toDate();
+  }
+  return d && !Number.isNaN(d.getTime())
+    ? d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+    : null;
+}
+
 export default function DealersDashboardPage() {
   const [dealers, setDealers] = useState<UserProfile[]>([]);
   const [tab, setTab] = useState<TabFilter>('ALL');
   const [loading, setLoading] = useState(true);
   const [updatingUid, setUpdatingUid] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const unsub = subscribeToDealers(
       (data) => {
         setDealers(data);
+        setError(null);
         setLoading(false);
       },
-      () => setLoading(false)
+      (err) => {
+        setError(err.message || 'Failed to load dealer applications.');
+        setLoading(false);
+      }
     );
     return () => unsub();
   }, []);
@@ -37,8 +59,13 @@ export default function DealersDashboardPage() {
     status: Exclude<DealerStatus, null>
   ) => {
     setUpdatingUid(dealer.uid);
+    setError(null);
     try {
       await updateDealerStatus(dealer, status);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to update dealer status.'
+      );
     } finally {
       setUpdatingUid(null);
     }
@@ -52,6 +79,12 @@ export default function DealersDashboardPage() {
           Approving a dealer updates Firestore live and unlocks wholesale pricing & MOQ bulk checkout on their phone immediately.
         </p>
       </div>
+
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2">
         {(['ALL', 'PENDING', 'APPROVED', 'REJECTED'] as TabFilter[]).map((t) => (
@@ -127,6 +160,12 @@ export default function DealersDashboardPage() {
                     <span className="font-semibold text-slate-700">Phone:</span>{' '}
                     {dealer.phone}
                   </p>
+                  {formatCreatedDate(dealer.createdAt) && (
+                    <p>
+                      <span className="font-semibold text-slate-700">Applied:</span>{' '}
+                      {formatCreatedDate(dealer.createdAt)}
+                    </p>
+                  )}
                 </div>
               </div>
 

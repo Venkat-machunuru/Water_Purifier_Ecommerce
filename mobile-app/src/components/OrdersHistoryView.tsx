@@ -68,9 +68,16 @@ export function OrdersHistoryView() {
               ]}
             >
               <View style={styles.rowBetween}>
-                <Text style={[styles.orderId, { color: colors.primary }]}>
-                  {item.orderId}
-                </Text>
+                <View style={styles.idRow}>
+                  <Text style={[styles.orderId, { color: colors.primary }]}>
+                    {item.orderId}
+                  </Text>
+                  {item.orderType === 'BULK_DEALER' && (
+                    <View style={styles.bulkPill}>
+                      <Text style={styles.bulkPillText}>DEALER BULK</Text>
+                    </View>
+                  )}
+                </View>
                 <Text style={[styles.statusPill, { color: colors.success }]}>
                   {item.orderStatus}
                 </Text>
@@ -80,9 +87,16 @@ export function OrdersHistoryView() {
                 {item.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}
               </Text>
 
+              {item.deliveryAddress?.fullAddress && (
+                <Text numberOfLines={2} style={[styles.meta, { color: colors.subtext }]}>
+                  Deliver to: {item.deliveryAddress.fullAddress}
+                </Text>
+              )}
+
               <View style={styles.rowBetween}>
                 <Text style={[styles.meta, { color: colors.subtext }]}>
                   Pay ID: {item.paymentId}
+                  {item.discount > 0 ? ` • Saved ${formatINR(item.discount)}` : ''}
                 </Text>
                 <Text style={[styles.total, { color: colors.text }]}>
                   {formatINR(item.totalAmount)}
@@ -150,6 +164,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   orderId: { fontSize: 13, fontWeight: '800' },
+  idRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
+  bulkPill: {
+    backgroundColor: '#f3e8ff',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  bulkPillText: { fontSize: 9, fontWeight: '800', color: '#7e22ce' },
   statusPill: { fontSize: 12, fontWeight: '800' },
   itemsText: { fontSize: 13, fontWeight: '600', lineHeight: 18 },
   meta: { fontSize: 11 },

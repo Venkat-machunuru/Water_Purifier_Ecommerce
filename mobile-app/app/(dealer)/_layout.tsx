@@ -1,10 +1,29 @@
-import React from 'react';
-import { Tabs } from 'expo-router';
+import React, { useEffect } from 'react';
+import { Tabs, useRouter } from 'expo-router';
 import { Building2, ShoppingCart, PackageCheck, User } from 'lucide-react-native';
+import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';
 
 export default function DealerTabsLayout() {
+  const router = useRouter();
+  const { user, profile, loading } = useAuth();
   const { colors } = useTheme();
+
+  // Live role & approval guard: redirects immediately if Admin rejects/revokes access
+  useEffect(() => {
+    if (loading) return;
+    if (!user) {
+      router.replace('/(auth)/login');
+      return;
+    }
+    if (profile && profile.role !== 'Dealer') {
+      router.replace('/(customer)/home');
+      return;
+    }
+    if (profile?.role === 'Dealer' && profile.dealerStatus !== 'APPROVED') {
+      router.replace('/(auth)/dealer-pending');
+    }
+  }, [user, profile, loading, router]);
 
   return (
     <Tabs

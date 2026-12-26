@@ -60,7 +60,16 @@ service cloud.firestore {
       allow read: if isAdmin()
         || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isSignedIn()
-        && request.resource.data.userId == request.auth.uid;
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.orderStatus == 'PLACED'
+        && (
+          request.resource.data.orderType == 'RETAIL'
+          || (
+            request.resource.data.orderType == 'BULK_DEALER'
+            && currentUserDoc().role == 'Dealer'
+            && currentUserDoc().dealerStatus == 'APPROVED'
+          )
+        );
       allow update, delete: if isAdmin();
     }
 
