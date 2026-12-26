@@ -48,6 +48,8 @@ export default function MapAddressPickerScreen() {
   const [landmark, setLandmark] = useState(selectedAddress?.landmark ?? '');
   const [geocoding, setGeocoding] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [mapError, setMapError] = useState<string | null>(null);
+  const [webViewKey, setWebViewKey] = useState(0);
 
   const reverseGeocode = async (lat: number, lng: number) => {
     const myReqId = ++reqIdRef.current;
@@ -273,8 +275,13 @@ export default function MapAddressPickerScreen() {
 <html>
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css'" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    if (typeof L === 'undefined') {
+      document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"><\\/script>');
+    }
+  </script>
   <style>
     html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #e2e8f0; }
     .center-pin {
@@ -380,29 +387,54 @@ export default function MapAddressPickerScreen() {
       </View>
 
       <View style={styles.mapWrap}>
-        <WebView
-          ref={webViewRef}
-          source={{
-            html: leafletHtml,
-            baseUrl: 'https://califnco-aqua-admin.vercel.app',
-          }}
-          onMessage={handleMessage}
-          javaScriptEnabled
-          domStorageEnabled
-          mixedContentMode="always"
-          originWhitelist={['*']}
-          setSupportMultipleWindows={false}
-          startInLoadingState
-          renderLoading={() => (
-            <View style={[styles.loadingOverlay, { backgroundColor: colors.inputBg }]}>
-              <ActivityIndicator size="large" color={colors.primary} />
-              <Text style={{ color: colors.subtext, marginTop: 8, fontSize: 12 }}>
-                Loading map...
-              </Text>
-            </View>
-          )}
-          style={{ flex: 1 }}
-        />
+        {mapError ? (
+          <View style={[styles.loadingOverlay, { backgroundColor: colors.inputBg, padding: 24 }]}>
+            <Text style={{ color: colors.text, fontWeight: '700', fontSize: 14, textAlign: 'center' }}>
+              Map could not load
+            </Text>
+            <Text style={{ color: colors.subtext, fontSize: 12, textAlign: 'center', marginTop: 6 }}>
+              {mapError}. You can still tap the GPS button above or retry loading the map.
+            </Text>
+            <Pressable
+              onPress={() => {
+                setMapError(null);
+                setWebViewKey((k) => k + 1);
+              }}
+              style={[styles.confirmBtn, { backgroundColor: colors.primary, marginTop: 14, paddingHorizontal: 20, paddingVertical: 10 }]}
+            >
+              <Text style={styles.confirmText}>Retry Map</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <WebView
+            key={webViewKey}
+            ref={webViewRef}
+            source={{
+              html: leafletHtml,
+              baseUrl: 'https://califnco-aqua-admin.vercel.app',
+            }}
+            onMessage={handleMessage}
+            onError={(e) => setMapError(e.nativeEvent.description || 'WebView error')}
+            onRenderProcessGone={() => setMapError('Map renderer restarted')}
+            javaScriptEnabled
+            domStorageEnabled
+            mixedContentMode="always"
+            originWhitelist={['*']}
+            setSupportMultipleWindows={false}
+            overScrollMode="never"
+            containerStyle={{ flex: 1 }}
+            startInLoadingState
+            renderLoading={() => (
+              <View style={[styles.loadingOverlay, { backgroundColor: colors.inputBg }]}>
+                <ActivityIndicator size="large" color={colors.primary} />
+                <Text style={{ color: colors.subtext, marginTop: 8, fontSize: 12 }}>
+                  Loading map...
+                </Text>
+              </View>
+            )}
+            style={{ flex: 1, backgroundColor: '#e2e8f0' }}
+          />
+        )}
       </View>
 
       <View
@@ -468,8 +500,7 @@ const styles = StyleSheet.create({
   gpsBtn: { padding: 6, width: 32, alignItems: 'center' },
   mapWrap: { flex: 1 },
   loadingOverlay: {
-    position: 'absolute',
-    inset: 0,
+    ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
   },
