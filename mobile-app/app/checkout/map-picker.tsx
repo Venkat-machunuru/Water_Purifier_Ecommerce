@@ -18,14 +18,19 @@ import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';
 import type { GeoAddress } from '@shared/models';
 
+const PLACEHOLDER_ADDRESS = 'Drag map or tap GPS to select address';
+
 export default function MapAddressPickerScreen() {
   const router = useRouter();
   const webViewRef = useRef<WebView>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reqIdRef = useRef(0);
+  const skipNextMoveEndRef = useRef(false);
+
   const { setSelectedAddress, selectedAddress } = useCart();
   const { saveUserAddress } = useAuth();
   const { colors } = useTheme();
 
-  const PLACEHOLDER_ADDRESS = 'Drag map or tap GPS to select address';
   const [coords, setCoords] = useState({
     lat: selectedAddress?.lat ?? 12.9716,
     lng: selectedAddress?.lng ?? 77.5946,
@@ -42,76 +47,177 @@ export default function MapAddressPickerScreen() {
   );
   const [landmark, setLandmark] = useState(selectedAddress?.landmark ?? '');
   const [geocoding, setGeocoding] = useState(false);
+  const [locating, setLocating] = useState(false);
 
   const reverseGeocode = async (lat: number, lng: number) => {
+    const myReqId = ++reqIdRef.current;
     setGeocoding(true);
     try {
+      // 1. Primary: Geoapify (if API key configured)
       if (GEOAPIFY_API_KEY) {
         const res = await fetch(
           `https://api.geoapify.com/v1/geocode/reverse?lat=${lat}&lon=${lng}&apiKey=${GEOAPIFY_API_KEY}`
         );
-        const data = await res.json();
-        const props = data?.features?.[0]?.properties;
-        if (props?.formatted) {
-          setFullAddress(props.formatted);
-          setCity(props.city || props.county || undefined);
-          setPincode(props.postcode || undefined);
+        if (res.ok) {
+          const data = await res.json();
+          const props = data?.features?.[0]?.properties;
+          if (myReqId !== reqIdRef.current) return;
+          if (props?.formatted) {
+            setFullAddress(props.formatted);
+            setCity(props.city || props.county || undefined);
+            setPincode(props.postcode || undefined);
+            return;
+          }
+        }
+      }
+
+      // 2. Free OSM Nominatim reverse geocoding
+      const nomRes = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`,
+        {
+          headers: {
+            Accept: 'application/json',
+            'User-Agent': 'CalifncoAquaApp/1.0 (https://califnco-aqua-admin.vercel.app)',
+          },
+        }
+      );
+      if (nomRes.ok) {
+        const nomData = await nomRes.json();
+        if (myReqId !== reqIdRef.current) return;
+        if (nomData?.display_name) {
+          setFullAddress(nomData.display_name);
+          setCity(
+            nomData.address?.city ||
+              nomData.address?.town ||
+              nomData.address?.village ||
+              nomData.address?.state_district ||
+              undefined
+          );
+          setPincode(nomData.address?.postcode || undefined);
           return;
         }
       }
 
-      // Free fallback: OpenStreetMap Nominatim reverse geocoding (zero API key)
-      const nomRes = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`,
-        { headers: { 'User-Agent': 'CalifncoAquaApp/1.0' } }
+      // 3. Zero-key fallback if Nominatim rate-limits (429) or blocks (403)
+      const bdcRes = await fetch(
+        `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=en`
       );
-      const nomData = await nomRes.json();
-      if (nomData?.display_name) {
-        setFullAddress(nomData.display_name);
-        setCity(
-          nomData.address?.city ||
-            nomData.address?.town ||
-            nomData.address?.village ||
-            nomData.address?.state_district ||
-            undefined
-        );
-        setPincode(nomData.address?.postcode || undefined);
-      } else {
+      if (bdcRes.ok) {
+        const bdcData = await bdcRes.json();
+        if (myReqId !== reqIdRef.current) return;
+        const parts = [
+          bdcData?.locality,
+          bdcData?.city,
+          bdcData?.principalSubdivision,
+          bdcData?.postcode,
+          bdcData?.countryName,
+        ].filter(Boolean);
+        if (parts.length > 0) {
+          setFullAddress(parts.join(', '));
+          setCity(bdcData?.city || bdcData?.locality || undefined);
+          setPincode(bdcData?.postcode || undefined);
+          return;
+        }
+      }
+
+      if (myReqId === reqIdRef.current) {
         setFullAddress(`Lat ${lat.toFixed(5)}, Lng ${lng.toFixed(5)}`);
       }
     } catch {
-      setFullAddress(`Lat ${lat.toFixed(5)}, Lng ${lng.toFixed(5)}`);
+      if (myReqId === reqIdRef.current) {
+        setFullAddress(`Lat ${lat.toFixed(5)}, Lng ${lng.toFixed(5)}`);
+      }
     } finally {
-      setGeocoding(false);
+      if (myReqId === reqIdRef.current) {
+        setGeocoding(false);
+      }
     }
+  };
+
+  const scheduleReverseGeocode = (lat: number, lng: number) => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      reverseGeocode(lat, lng);
+    }, 600);
   };
 
   // Resolve initial pin address automatically so placeholder text is never saved
   useEffect(() => {
-    if (!selectedAddress?.fullAddress || selectedAddress.fullAddress === PLACEHOLDER_ADDRESS) {
+    if (
+      !selectedAddress?.fullAddress ||
+      selectedAddress.fullAddress === PLACEHOLDER_ADDRESS
+    ) {
       reverseGeocode(coords.lat, coords.lng);
     }
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
   }, []);
 
   const handleUseCurrentLocation = async () => {
-    const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') {
-      Alert.alert(
-        'Permission Needed',
-        'Enable location permission or drag the map pin manually.'
+    if (locating) return;
+    setLocating(true);
+    try {
+      const servicesEnabled = await Location.hasServicesEnabledAsync();
+      if (!servicesEnabled) {
+        Alert.alert(
+          'GPS Is Off',
+          'Please turn on your phone Location / GPS service and try again.'
+        );
+        return;
+      }
+
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert(
+          'Permission Needed',
+          'Enable location permission or drag the map pin manually.'
+        );
+        return;
+      }
+
+      let pos: Location.LocationObject | null = null;
+      try {
+        pos = await Promise.race([
+          Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('GPS_TIMEOUT')), 10000)
+          ),
+        ]);
+      } catch {
+        pos = await Location.getLastKnownPositionAsync();
+      }
+
+      if (!pos) {
+        Alert.alert(
+          'Location Unavailable',
+          'Could not get GPS fix right now. Please drag the map pin manually.'
+        );
+        return;
+      }
+
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      setCoords({ lat, lng });
+
+      // Prevent duplicate reverseGeocode triggered by Leaflet's moveend event
+      skipNextMoveEndRef.current = true;
+      webViewRef.current?.injectJavaScript(
+        `window.moveMap && window.moveMap(${lat}, ${lng}); true;`
       );
-      return;
+      await reverseGeocode(lat, lng);
+    } catch (err) {
+      Alert.alert(
+        'Location Error',
+        err instanceof Error
+          ? err.message
+          : 'Unable to fetch your current location.'
+      );
+    } finally {
+      setLocating(false);
     }
-
-    const pos = await Location.getCurrentPositionAsync({});
-    const lat = pos.coords.latitude;
-    const lng = pos.coords.longitude;
-    setCoords({ lat, lng });
-
-    webViewRef.current?.injectJavaScript(
-      `window.moveMap(${lat}, ${lng}); true;`
-    );
-    await reverseGeocode(lat, lng);
   };
 
   const handleMessage = (event: WebViewMessageEvent) => {
@@ -122,7 +228,11 @@ export default function MapAddressPickerScreen() {
       };
       if (typeof data.lat === 'number' && typeof data.lng === 'number') {
         setCoords(data);
-        reverseGeocode(data.lat, data.lng);
+        if (skipNextMoveEndRef.current) {
+          skipNextMoveEndRef.current = false;
+          return;
+        }
+        scheduleReverseGeocode(data.lat, data.lng);
       }
     } catch {
       // ignore malformed messages
@@ -130,7 +240,7 @@ export default function MapAddressPickerScreen() {
   };
 
   const handleConfirm = async () => {
-    if (geocoding) {
+    if (geocoding || locating) {
       Alert.alert('Please Wait', 'Still resolving your delivery address.');
       return;
     }
@@ -154,6 +264,9 @@ export default function MapAddressPickerScreen() {
     router.back();
   };
 
+  const initialLat = coords.lat;
+  const initialLng = coords.lng;
+
   const leafletHtml = useMemo(
     () => `
 <!DOCTYPE html>
@@ -163,7 +276,7 @@ export default function MapAddressPickerScreen() {
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
-    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; }
+    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #e2e8f0; }
     .center-pin {
       position: fixed;
       top: 50%;
@@ -171,29 +284,67 @@ export default function MapAddressPickerScreen() {
       transform: translate(-50%, -100%);
       z-index: 1000;
       pointer-events: none;
-      font-size: 32px;
-      filter: drop-shadow(0 3px 4px rgba(0,0,0,0.4));
+      width: 34px;
+      height: 34px;
+      filter: drop-shadow(0 3px 5px rgba(0,0,0,0.4));
+    }
+    .err-banner {
+      display: none;
+      position: fixed;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      z-index: 1200;
+      background: #fee2e2;
+      color: #991b1b;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-family: system-ui, sans-serif;
+      font-size: 12px;
+      font-weight: 600;
+      text-align: center;
     }
   </style>
 </head>
 <body>
   <div id="map"></div>
-  <div class="center-pin">📍</div>
+  <div id="err" class="err-banner">Map tiles loading slowly — check internet connection.</div>
+  <svg class="center-pin" viewBox="0 0 24 24" fill="#dc2626" stroke="#ffffff" stroke-width="1.5">
+    <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/>
+  </svg>
   <script>
-    const map = L.map('map').setView([${coords.lat}, ${coords.lng}], 16);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '© OpenStreetMap'
-    }).addTo(map);
+    if (typeof L === 'undefined') {
+      document.getElementById('err').style.display = 'block';
+    } else {
+      const map = L.map('map', { zoomControl: true }).setView([${initialLat}, ${initialLng}], 16);
+      // CARTO Voyager OSM tiles work reliably in Android WebView without referer blocking
+      const primary = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        maxZoom: 19,
+        subdomains: 'abcd',
+        attribution: '© OpenStreetMap © CARTO'
+      });
+      primary.on('tileerror', function() {
+        if (!window.__osmFallback) {
+          window.__osmFallback = true;
+          L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '© OpenStreetMap'
+          }).addTo(map);
+        }
+      });
+      primary.addTo(map);
 
-    map.on('moveend', function () {
-      const c = map.getCenter();
-      window.ReactNativeWebView.postMessage(JSON.stringify({ lat: c.lat, lng: c.lng }));
-    });
+      setTimeout(function() { map.invalidateSize(); }, 250);
 
-    window.moveMap = function(lat, lng) {
-      map.setView([lat, lng], 16);
-    };
+      map.on('moveend', function () {
+        const c = map.getCenter();
+        window.ReactNativeWebView.postMessage(JSON.stringify({ lat: c.lat, lng: c.lng }));
+      });
+
+      window.moveMap = function(lat, lng) {
+        map.setView([lat, lng], 16, { animate: true });
+      };
+    }
   </script>
 </body>
 </html>
@@ -203,26 +354,53 @@ export default function MapAddressPickerScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={[styles.topHeader, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
+      <View
+        style={[
+          styles.topHeader,
+          { backgroundColor: colors.card, borderBottomColor: colors.border },
+        ]}
+      >
         <Pressable onPress={() => router.back()} style={styles.backBtn}>
           <ArrowLeft size={20} color={colors.text} />
         </Pressable>
         <Text style={[styles.headerTitle, { color: colors.text }]}>
           Select Delivery Pin (OSM)
         </Text>
-        <Pressable onPress={handleUseCurrentLocation} style={styles.gpsBtn}>
-          <Crosshair size={18} color={colors.primary} />
+        <Pressable
+          onPress={handleUseCurrentLocation}
+          disabled={locating}
+          style={styles.gpsBtn}
+        >
+          {locating ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <Crosshair size={18} color={colors.primary} />
+          )}
         </Pressable>
       </View>
 
       <View style={styles.mapWrap}>
         <WebView
           ref={webViewRef}
-          source={{ html: leafletHtml }}
+          source={{
+            html: leafletHtml,
+            baseUrl: 'https://califnco-aqua-admin.vercel.app',
+          }}
           onMessage={handleMessage}
           javaScriptEnabled
           domStorageEnabled
+          mixedContentMode="always"
           originWhitelist={['*']}
+          setSupportMultipleWindows={false}
+          startInLoadingState
+          renderLoading={() => (
+            <View style={[styles.loadingOverlay, { backgroundColor: colors.inputBg }]}>
+              <ActivityIndicator size="large" color={colors.primary} />
+              <Text style={{ color: colors.subtext, marginTop: 8, fontSize: 12 }}>
+                Loading map...
+              </Text>
+            </View>
+          )}
           style={{ flex: 1 }}
         />
       </View>
@@ -258,7 +436,13 @@ export default function MapAddressPickerScreen() {
 
         <Pressable
           onPress={handleConfirm}
-          style={[styles.confirmBtn, { backgroundColor: colors.primary }]}
+          style={[
+            styles.confirmBtn,
+            {
+              backgroundColor: colors.primary,
+              opacity: geocoding || locating ? 0.6 : 1,
+            },
+          ]}
         >
           <Check size={18} color="#ffffff" />
           <Text style={styles.confirmText}>Confirm Delivery Address</Text>
@@ -281,8 +465,14 @@ const styles = StyleSheet.create({
   },
   backBtn: { padding: 4 },
   headerTitle: { fontSize: 16, fontWeight: '800' },
-  gpsBtn: { padding: 6 },
+  gpsBtn: { padding: 6, width: 32, alignItems: 'center' },
   mapWrap: { flex: 1 },
+  loadingOverlay: {
+    position: 'absolute',
+    inset: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   sheet: {
     padding: 16,
     borderTopWidth: 1,
