@@ -67,11 +67,11 @@ export default function DealerRegisterScreen() {
     setSubmitting(true);
     try {
       await registerDealer({
-        name,
-        businessName,
-        gstNumber,
-        email,
-        phone,
+        name: name.trim(),
+        businessName: businessName.trim(),
+        gstNumber: cleanGst,
+        email: cleanEmail,
+        phone: cleanPhone,
         password,
       });
       router.replace('/(auth)/dealer-pending');

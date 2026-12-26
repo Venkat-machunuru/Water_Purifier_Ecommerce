@@ -170,9 +170,23 @@ export default function OrdersDashboardPage() {
                       </ul>
                     </td>
                     <td className="px-4 py-3.5">
-                      <div className="font-semibold text-slate-900">
-                        {formatINR(order.totalAmount)}
+                      <div className="flex items-center gap-1.5 font-semibold text-slate-900">
+                        <span>{formatINR(order.totalAmount)}</span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                            order.paymentStatus === 'PAID'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-rose-100 text-rose-700'
+                          }`}
+                        >
+                          {order.paymentStatus || 'PAID'}
+                        </span>
                       </div>
+                      {order.discount > 0 && (
+                        <div className="text-[11px] font-medium text-emerald-700">
+                          Discount: -{formatINR(order.discount)}
+                        </div>
+                      )}
                       <div className="font-mono text-[11px] text-slate-500">
                         {order.paymentId || 'RAZORPAY_TEST'}
                       </div>

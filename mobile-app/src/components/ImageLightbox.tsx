@@ -1,14 +1,24 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Dimensions,
   Image,
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import {
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+} from 'react-native-gesture-handler';
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { X, ZoomIn, ZoomOut } from 'lucide-react-native';
 
 interface ImageLightboxProps {
@@ -29,20 +39,118 @@ export function ImageLightbox({
   const [activeIdx, setActiveIdx] = useState(initialIndex);
   const [zoomed, setZoomed] = useState(false);
 
+  const scale = useSharedValue(1);
+  const savedScale = useSharedValue(1);
+  const translateX = useSharedValue(0);
+  const translateY = useSharedValue(0);
+  const savedX = useSharedValue(0);
+  const savedY = useSharedValue(0);
+
+  const resetZoom = () => {
+    scale.value = withSpring(1);
+    savedScale.value = 1;
+    translateX.value = withSpring(0);
+    translateY.value = withSpring(0);
+    savedX.value = 0;
+    savedY.value = 0;
+    setZoomed(false);
+  };
+
+  useEffect(() => {
+    if (visible) {
+      setActiveIdx(initialIndex);
+      resetZoom();
+    }
+  }, [visible, initialIndex]);
+
+  const pinchGesture = Gesture.Pinch()
+    .onUpdate((e) => {
+      const next = Math.min(4, Math.max(1, savedScale.value * e.scale));
+      scale.value = next;
+    })
+    .onEnd(() => {
+      if (scale.value <= 1.05) {
+        scale.value = withSpring(1);
+        savedScale.value = 1;
+        translateX.value = withSpring(0);
+        translateY.value = withSpring(0);
+        savedX.value = 0;
+        savedY.value = 0;
+        runOnJS(setZoomed)(false);
+      } else {
+        savedScale.value = scale.value;
+        runOnJS(setZoomed)(true);
+      }
+    });
+
+  const panGesture = Gesture.Pan()
+    .minPointers(1)
+    .onUpdate((e) => {
+      if (savedScale.value > 1) {
+        translateX.value = savedX.value + e.translationX;
+        translateY.value = savedY.value + e.translationY;
+      }
+    })
+    .onEnd(() => {
+      if (savedScale.value > 1) {
+        savedX.value = translateX.value;
+        savedY.value = translateY.value;
+      }
+    });
+
+  const doubleTapGesture = Gesture.Tap()
+    .numberOfTaps(2)
+    .onEnd(() => {
+      if (scale.value > 1.1) {
+        scale.value = withSpring(1);
+        savedScale.value = 1;
+        translateX.value = withSpring(0);
+        translateY.value = withSpring(0);
+        savedX.value = 0;
+        savedY.value = 0;
+        runOnJS(setZoomed)(false);
+      } else {
+        scale.value = withSpring(2.2);
+        savedScale.value = 2.2;
+        runOnJS(setZoomed)(true);
+      }
+    });
+
+  const composed = Gesture.Simultaneous(
+    pinchGesture,
+    panGesture,
+    doubleTapGesture
+  );
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: translateX.value },
+      { translateY: translateY.value },
+      { scale: scale.value },
+    ],
+  }));
+
+  const handleToggleButtonZoom = () => {
+    if (zoomed) {
+      resetZoom();
+    } else {
+      scale.value = withSpring(2);
+      savedScale.value = 2;
+      setZoomed(true);
+    }
+  };
+
   const currentUrl = images[activeIdx] || images[0];
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
+      <GestureHandlerRootView style={styles.backdrop}>
         <View style={styles.topBar}>
           <Text style={styles.counter}>
             {activeIdx + 1} / {Math.max(1, images.length)}
           </Text>
           <View style={styles.actions}>
-            <Pressable
-              onPress={() => setZoomed((z) => !z)}
-              style={styles.iconBtn}
-            >
+            <Pressable onPress={handleToggleButtonZoom} style={styles.iconBtn}>
               {zoomed ? (
                 <ZoomOut size={20} color="#ffffff" />
               ) : (
@@ -55,23 +163,17 @@ export function ImageLightbox({
           </View>
         </View>
 
-        <ScrollView
-          maximumZoomScale={3}
-          minimumZoomScale={1}
-          centerContent
-          contentContainerStyle={styles.scrollCenter}
-        >
-          <Pressable onPress={() => setZoomed((z) => !z)}>
-            <Image
-              source={{ uri: currentUrl }}
-              resizeMode="contain"
-              style={[
-                styles.mainImage,
-                zoomed && { transform: [{ scale: 1.85 }] },
-              ]}
-            />
-          </Pressable>
-        </ScrollView>
+        <View style={styles.centerWrap}>
+          <GestureDetector gesture={composed}>
+            <Animated.View style={animatedStyle}>
+              <Image
+                source={{ uri: currentUrl }}
+                resizeMode="contain"
+                style={styles.mainImage}
+              />
+            </Animated.View>
+          </GestureDetector>
+        </View>
 
         {images.length > 1 && (
           <View style={styles.thumbRow}>
@@ -80,7 +182,7 @@ export function ImageLightbox({
                 key={idx}
                 onPress={() => {
                   setActiveIdx(idx);
-                  setZoomed(false);
+                  resetZoom();
                 }}
                 style={[
                   styles.thumbWrap,
@@ -93,8 +195,8 @@ export function ImageLightbox({
           </View>
         )}
 
-        <Text style={styles.hint}>Pinch or tap image to zoom</Text>
-      </View>
+        <Text style={styles.hint}>Pinch or double-tap image to zoom</Text>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
@@ -111,6 +213,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
+    zIndex: 10,
   },
   counter: {
     color: '#cbd5e1',
@@ -129,10 +232,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scrollCenter: {
-    flexGrow: 1,
+  centerWrap: {
+    flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    overflow: 'hidden',
   },
   mainImage: {
     width: width - 32,

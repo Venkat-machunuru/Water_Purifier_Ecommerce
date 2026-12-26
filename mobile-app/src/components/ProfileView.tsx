@@ -29,6 +29,8 @@ export function ProfileView() {
   const { isDark, colors, toggleTheme } = useTheme();
 
   const referralCode = profile?.referralCode || 'AQUA-DEMO26';
+  const isDealer = profile?.role === 'Dealer';
+  const isApprovedDealer = isDealer && profile?.dealerStatus === 'APPROVED';
 
   const handleShareReferral = async () => {
     await Share.share({
@@ -55,6 +57,15 @@ export function ProfileView() {
         <Text style={[styles.title, { color: colors.text }]}>Profile</Text>
       </View>
 
+      {isApprovedDealer && (
+        <View style={styles.dealerBanner}>
+          <Building2 size={16} color="#ffffff" />
+          <Text style={styles.dealerBannerText}>
+            Approved Dealer Account: Wholesale Pricing (~30% OFF) & MOQ Active
+          </Text>
+        </View>
+      )}
+
       <ScrollView contentContainerStyle={styles.body}>
         <View
           style={[
@@ -63,9 +74,16 @@ export function ProfileView() {
           ]}
         >
           <View style={styles.row}>
-            <View style={[styles.avatar, { backgroundColor: colors.primaryLight }]}>
-              {profile?.role === 'Dealer' ? (
-                <Building2 size={24} color={colors.primary} />
+            <View
+              style={[
+                styles.avatar,
+                {
+                  backgroundColor: isDealer ? '#f3e8ff' : colors.primaryLight,
+                },
+              ]}
+            >
+              {isDealer ? (
+                <Building2 size={24} color="#7e22ce" />
               ) : (
                 <User size={24} color={colors.primary} />
               )}
@@ -77,21 +95,51 @@ export function ProfileView() {
               <Text style={[styles.meta, { color: colors.subtext }]}>
                 {profile?.email} • {profile?.phone}
               </Text>
-              <View style={styles.rolePill}>
-                <Text style={styles.roleText}>
-                  {profile?.role === 'Dealer'
-                    ? `DEALER (${profile.dealerStatus})`
+              <View
+                style={[
+                  styles.rolePill,
+                  isDealer && styles.dealerRolePill,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.roleText,
+                    isDealer && styles.dealerRoleText,
+                  ]}
+                >
+                  {isDealer
+                    ? `DEALER (${profile?.dealerStatus || 'PENDING'})`
                     : 'RETAIL CUSTOMER'}
                 </Text>
               </View>
-              {profile?.role === 'Dealer' && (profile.businessName || profile.gstNumber) && (
-                <Text style={[styles.meta, { color: colors.subtext, marginTop: 6 }]}>
-                  {profile.businessName || 'Dealership'}
-                  {profile.gstNumber ? ` • GST: ${profile.gstNumber}` : ''}
-                </Text>
-              )}
             </View>
           </View>
+
+          {isDealer && (
+            <View
+              style={[
+                styles.dealerDetailsBox,
+                { backgroundColor: colors.inputBg, borderColor: colors.border },
+              ]}
+            >
+              <View style={styles.rowBetween}>
+                <Text style={[styles.detailLabel, { color: colors.subtext }]}>
+                  Business Name
+                </Text>
+                <Text style={[styles.detailValue, { color: colors.text }]}>
+                  {profile?.businessName || 'Not provided'}
+                </Text>
+              </View>
+              <View style={styles.rowBetween}>
+                <Text style={[styles.detailLabel, { color: colors.subtext }]}>
+                  GSTIN
+                </Text>
+                <Text style={[styles.detailValue, { color: colors.text }]}>
+                  {profile?.gstNumber || 'Not provided'}
+                </Text>
+              </View>
+            </View>
+          )}
         </View>
 
         <View
@@ -206,6 +254,25 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   roleText: { fontSize: 10, fontWeight: '800', color: '#0369a1' },
+  dealerRolePill: { backgroundColor: '#f3e8ff' },
+  dealerRoleText: { color: '#7e22ce' },
+  dealerBanner: {
+    backgroundColor: '#6d28d9',
+    paddingVertical: 9,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  dealerBannerText: { color: '#ffffff', fontSize: 12, fontWeight: '700', flex: 1 },
+  dealerDetailsBox: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    gap: 8,
+  },
+  detailLabel: { fontSize: 12, fontWeight: '600' },
+  detailValue: { fontSize: 12, fontWeight: '800' },
   settingTitle: { fontSize: 15, fontWeight: '700' },
   points: { fontSize: 14, fontWeight: '800' },
   codeBox: {

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -25,12 +25,20 @@ export default function MapAddressPickerScreen() {
   const { saveUserAddress } = useAuth();
   const { colors } = useTheme();
 
+  const PLACEHOLDER_ADDRESS = 'Drag map or tap GPS to select address';
   const [coords, setCoords] = useState({
     lat: selectedAddress?.lat ?? 12.9716,
     lng: selectedAddress?.lng ?? 77.5946,
   });
   const [fullAddress, setFullAddress] = useState(
-    selectedAddress?.fullAddress ?? 'Drag map or tap GPS to select address'
+    selectedAddress?.fullAddress &&
+      selectedAddress.fullAddress !== PLACEHOLDER_ADDRESS
+      ? selectedAddress.fullAddress
+      : PLACEHOLDER_ADDRESS
+  );
+  const [city, setCity] = useState<string | undefined>(selectedAddress?.city);
+  const [pincode, setPincode] = useState<string | undefined>(
+    selectedAddress?.pincode
   );
   const [landmark, setLandmark] = useState(selectedAddress?.landmark ?? '');
   const [geocoding, setGeocoding] = useState(false);
@@ -43,9 +51,11 @@ export default function MapAddressPickerScreen() {
           `https://api.geoapify.com/v1/geocode/reverse?lat=${lat}&lon=${lng}&apiKey=${GEOAPIFY_API_KEY}`
         );
         const data = await res.json();
-        const formatted = data?.features?.[0]?.properties?.formatted;
-        if (formatted) {
-          setFullAddress(formatted);
+        const props = data?.features?.[0]?.properties;
+        if (props?.formatted) {
+          setFullAddress(props.formatted);
+          setCity(props.city || props.county || undefined);
+          setPincode(props.postcode || undefined);
           return;
         }
       }
@@ -58,6 +68,14 @@ export default function MapAddressPickerScreen() {
       const nomData = await nomRes.json();
       if (nomData?.display_name) {
         setFullAddress(nomData.display_name);
+        setCity(
+          nomData.address?.city ||
+            nomData.address?.town ||
+            nomData.address?.village ||
+            nomData.address?.state_district ||
+            undefined
+        );
+        setPincode(nomData.address?.postcode || undefined);
       } else {
         setFullAddress(`Lat ${lat.toFixed(5)}, Lng ${lng.toFixed(5)}`);
       }
@@ -67,6 +85,13 @@ export default function MapAddressPickerScreen() {
       setGeocoding(false);
     }
   };
+
+  // Resolve initial pin address automatically so placeholder text is never saved
+  useEffect(() => {
+    if (!selectedAddress?.fullAddress || selectedAddress.fullAddress === PLACEHOLDER_ADDRESS) {
+      reverseGeocode(coords.lat, coords.lng);
+    }
+  }, []);
 
   const handleUseCurrentLocation = async () => {
     const { status } = await Location.requestForegroundPermissionsAsync();
@@ -105,11 +130,24 @@ export default function MapAddressPickerScreen() {
   };
 
   const handleConfirm = async () => {
+    if (geocoding) {
+      Alert.alert('Please Wait', 'Still resolving your delivery address.');
+      return;
+    }
+    if (!fullAddress.trim() || fullAddress === PLACEHOLDER_ADDRESS) {
+      Alert.alert(
+        'Select a Location',
+        'Drag the map pin or tap the GPS icon to resolve a delivery address first.'
+      );
+      return;
+    }
     const addr: GeoAddress = {
       lat: coords.lat,
       lng: coords.lng,
       fullAddress,
       landmark: landmark.trim() || undefined,
+      city,
+      pincode,
     };
     setSelectedAddress(addr);
     await saveUserAddress(addr);

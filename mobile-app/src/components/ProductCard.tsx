@@ -18,8 +18,12 @@ export function ProductCard({
   onPress,
   onAdd,
 }: ProductCardProps) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const activePrice = isDealerMode ? product.wholesalePrice : product.retailPrice;
+  const discountPct =
+    isDealerMode && product.retailPrice > 0
+      ? Math.round(((product.retailPrice - product.wholesalePrice) / product.retailPrice) * 100)
+      : 0;
 
   return (
     <Pressable
@@ -60,14 +64,26 @@ export function ProductCard({
         </View>
 
         {isDealerMode && (
-          <View style={styles.moqBadge}>
-            <Text style={styles.moqText}>MOQ: {product.minBulkQty} units</Text>
+          <View style={styles.dealerTagRow}>
+            <View style={styles.moqBadge}>
+              <Text style={styles.moqText}>MOQ: {product.minBulkQty} units</Text>
+            </View>
+            {discountPct > 0 && (
+              <View style={styles.offBadge}>
+                <Text style={styles.offText}>{discountPct}% OFF</Text>
+              </View>
+            )}
           </View>
         )}
 
         <View style={styles.footer}>
           <View>
-            <Text style={[styles.price, { color: colors.text }]}>
+            <Text
+              style={[
+                styles.price,
+                { color: isDealerMode ? (isDark ? '#c084fc' : '#7e22ce') : colors.text },
+              ]}
+            >
               {formatINR(activePrice)}
             </Text>
             <Text style={[styles.strike, { color: colors.subtext }]}>
@@ -136,6 +152,12 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '500',
   },
+  dealerTagRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 4,
+  },
   moqBadge: {
     alignSelf: 'flex-start',
     backgroundColor: '#f3e8ff',
@@ -147,6 +169,17 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     color: '#7e22ce',
+  },
+  offBadge: {
+    backgroundColor: '#dcfce7',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  offText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#15803d',
   },
   footer: {
     marginTop: 4,
