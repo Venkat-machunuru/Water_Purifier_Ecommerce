@@ -45,6 +45,7 @@ interface AuthContextValue {
   registerCustomer: (input: RegisterCustomerInput) => Promise<void>;
   registerDealer: (input: RegisterDealerInput) => Promise<void>;
   saveUserAddress: (address: GeoAddress) => Promise<void>;
+  updateUserProfile: (updates: { name: string; phone: string }) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -183,6 +184,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }).catch(() => {});
   };
 
+  const updateUserProfile = async (updates: { name: string; phone: string }) => {
+    if (!db || !user) throw new Error('Please sign in again.');
+    await updateDoc(doc(db, 'users', user.uid), {
+      name: updates.name.trim(),
+      phone: updates.phone.replace(/\D/g, ''),
+    });
+  };
+
   const logout = async () => {
     if (!auth) return;
     await signOut(auth);
@@ -199,6 +208,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         registerCustomer,
         registerDealer,
         saveUserAddress,
+        updateUserProfile,
         logout,
       }}
     >

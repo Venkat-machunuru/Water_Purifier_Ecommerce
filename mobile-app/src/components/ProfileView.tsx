@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Alert,
   Pressable,
@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -14,23 +15,63 @@ import * as Clipboard from 'expo-clipboard';
 import {
   Award,
   Building2,
+  Check,
   Copy,
   LogOut,
   Moon,
+  Pencil,
   Share2,
   User,
+  X,
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';
 
 export function ProfileView() {
   const router = useRouter();
-  const { profile, logout } = useAuth();
+  const { profile, updateUserProfile, logout } = useAuth();
   const { isDark, colors, toggleTheme } = useTheme();
+
+  const [editing, setEditing] = useState(false);
+  const [nameInput, setNameInput] = useState('');
+  const [phoneInput, setPhoneInput] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const referralCode = profile?.referralCode || 'AQUA-DEMO26';
   const isDealer = profile?.role === 'Dealer';
   const isApprovedDealer = isDealer && profile?.dealerStatus === 'APPROVED';
+
+  const startEditing = () => {
+    setNameInput(profile?.name || '');
+    setPhoneInput(profile?.phone || '');
+    setEditing(true);
+  };
+
+  const handleSaveProfile = async () => {
+    const cleanName = nameInput.trim();
+    const cleanPhone = phoneInput.replace(/\D/g, '');
+    if (!cleanName) {
+      Alert.alert('Missing Name', 'Please enter your name.');
+      return;
+    }
+    if (cleanPhone.length < 10) {
+      Alert.alert('Invalid Phone', 'Please enter a valid 10-digit phone number.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await updateUserProfile({ name: cleanName, phone: cleanPhone });
+      setEditing(false);
+      Alert.alert('Profile Updated', 'Your name and phone number have been saved.');
+    } catch (err) {
+      Alert.alert(
+        'Update Failed',
+        err instanceof Error ? err.message : 'Unable to update profile.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleShareReferral = async () => {
     await Share.share({
@@ -138,7 +179,85 @@ export function ProfileView() {
                   {profile?.gstNumber || 'Not provided'}
                 </Text>
               </View>
+              <Text style={[styles.lockNote, { color: colors.subtext }]}>
+                Business Name & GSTIN are locked after approval — contact Admin to update.
+              </Text>
             </View>
+          )}
+
+          {editing ? (
+            <View style={styles.editBox}>
+              <Text style={[styles.detailLabel, { color: colors.subtext }]}>
+                Full Name
+              </Text>
+              <TextInput
+                value={nameInput}
+                onChangeText={setNameInput}
+                placeholder="Your name"
+                placeholderTextColor={colors.subtext}
+                style={[
+                  styles.editInput,
+                  {
+                    color: colors.text,
+                    borderColor: colors.border,
+                    backgroundColor: colors.inputBg,
+                  },
+                ]}
+              />
+              <Text style={[styles.detailLabel, { color: colors.subtext }]}>
+                Phone Number
+              </Text>
+              <TextInput
+                value={phoneInput}
+                onChangeText={setPhoneInput}
+                keyboardType="phone-pad"
+                placeholder="10-digit phone"
+                placeholderTextColor={colors.subtext}
+                style={[
+                  styles.editInput,
+                  {
+                    color: colors.text,
+                    borderColor: colors.border,
+                    backgroundColor: colors.inputBg,
+                  },
+                ]}
+              />
+              <View style={styles.editActions}>
+                <Pressable
+                  disabled={saving}
+                  onPress={handleSaveProfile}
+                  style={[styles.saveBtn, { backgroundColor: colors.primary }]}
+                >
+                  <Check size={15} color="#ffffff" />
+                  <Text style={styles.saveBtnText}>
+                    {saving ? 'Saving...' : 'Save Changes'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  disabled={saving}
+                  onPress={() => setEditing(false)}
+                  style={[styles.cancelBtn, { borderColor: colors.border }]}
+                >
+                  <X size={15} color={colors.text} />
+                  <Text style={[styles.cancelBtnText, { color: colors.text }]}>
+                    Cancel
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : (
+            <Pressable
+              onPress={startEditing}
+              style={[
+                styles.editProfileBtn,
+                { borderColor: colors.border, backgroundColor: colors.inputBg },
+              ]}
+            >
+              <Pencil size={14} color={colors.primary} />
+              <Text style={[styles.editProfileText, { color: colors.primary }]}>
+                Edit Name & Phone
+              </Text>
+            </Pressable>
           )}
         </View>
 
@@ -273,6 +392,47 @@ const styles = StyleSheet.create({
   },
   detailLabel: { fontSize: 12, fontWeight: '600' },
   detailValue: { fontSize: 12, fontWeight: '800' },
+  lockNote: { fontSize: 11, fontStyle: 'italic', marginTop: 2 },
+  editBox: { gap: 8, paddingTop: 4 },
+  editInput: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    height: 42,
+    fontSize: 14,
+  },
+  editActions: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  saveBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 10,
+    paddingVertical: 10,
+  },
+  saveBtnText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
+  cancelBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  cancelBtnText: { fontSize: 13, fontWeight: '700' },
+  editProfileBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 9,
+  },
+  editProfileText: { fontSize: 13, fontWeight: '700' },
   settingTitle: { fontSize: 15, fontWeight: '700' },
   points: { fontSize: 14, fontWeight: '800' },
   codeBox: {
